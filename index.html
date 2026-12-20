@@ -1,0 +1,194 @@
+
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Candy Sales Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:24px;background:#f6f1e8;
+font-family:Arial,sans-serif;color:#49301f}
+header{margin-bottom:22px}
+h1{margin:0;color:#75451f}
+p{color:#8b735e}
+.top{display:flex;justify-content:space-between;
+align-items:center;flex-wrap:wrap;gap:12px}
+button,input{padding:10px;border:1px solid #d8c4a9;
+border-radius:8px;background:white}
+button{cursor:pointer}
+button:hover{background:#f0dfc8}
+.cards{display:grid;grid-template-columns:repeat(2,1fr);
+gap:14px;margin-bottom:18px}
+.card,.panel{background:white;padding:18px;
+border-radius:14px;box-shadow:0 3px 12px #76502a12}
+.card small{color:#987b60}
+.card h2{margin:8px 0;color:#a45e25}
+.charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+gap:16px}
+.panel{min-width:0}
+.panel h3{margin-top:0}
+.canvas{height:280px;position:relative}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:10px;border-bottom:1px solid #eee;text-align:left}
+tbody tr{cursor:pointer}
+tbody tr:hover{background:#f8eee1}
+.note{font-size:12px;color:#947d68}
+@media(max-width:700px){
+.charts{grid-template-columns:1fr}
+.cards{grid-template-columns:1fr 1fr}
+}
+</style>
+</head>
+<body>
+<header>
+<div class="top">
+<div>
+<h1>🍫 Candy Sales Dashboard</h1>
+<p>Sales Performance Analytics</p>
+</div>
+<div>
+<input type="file" id="file" accept=".csv">
+<button onclick="resetFilters()">Reset Filter</button>
+</div>
+</div>
+</header>
+
+<div class="cards">
+<div class="card">
+<small>RECORD COUNT</small>
+<h2 id="records">0</h2>
+<small>Total Records</small>
+</div>
+<div class="card">
+<small>TOTAL SALES</small>
+<h2 id="sales">0</h2>
+<small>Sales Amount</small>
+</div>
+</div>
+
+<div class="charts">
+<div class="panel">
+<h3>1. Sales by Region</h3>
+<div class="canvas"><canvas id="regionChart"></canvas></div>
+</div>
+<div class="panel">
+<h3>2. Sales by Product</h3>
+<div class="canvas"><canvas id="productChart"></canvas></div>
+</div>
+<div class="panel">
+<h3>3. Gross Profit by Ship Mode</h3>
+<div class="canvas"><canvas id="shipChart"></canvas></div>
+</div>
+<div class="panel">
+<h3>4. Product Details</h3>
+<div style="overflow:auto;max-height:300px">
+<table>
+<thead><tr><th>Product</th><th>Ship Mode</th>
+<th>Gross Profit</th></tr></thead>
+<tbody id="dataTable"></tbody>
+</table>
+</div>
+</div>
+</div>
+<p class="note">คลิกส่วนของกราฟหรือแถวในตาราง เพื่อกรองข้อมูลกราฟอื่น ๆ
+กด Reset Filter เพื่อแสดงข้อมูลทั้งหมด</p>
+
+<script>
+let rows=[];
+let filters={};
+let charts={};
+
+const number=v=>Number(String(v??0).replace(/,/g,''))||0;
+const money=v=>number(v).toLocaleString('en-US',{maximumFractionDigits:2});
+function field(row,name){
+const key=Object.keys(row).find(k=>k.trim().toLowerCase()===name.toLowerCase());
+return key?row[key]:'';
+}
+function group(data,dimension,metric){
+const result={};
+data.forEach(r=>{
+const key=String(field(r,dimension)||'Unknown');
+result[key]=(result[key]||0)+number(field(r,metric));
+});
+return Object.entries(result).sort((a,b)=>b[1]-a[1]);
+}
+function filtered(){
+return rows.filter(r=>Object.entries(filters).every(([k,v])=>
+!v||String(field(r,k))===v));
+}
+function makeChart(id,type,dimension,metric){
+const ctx=document.getElementById(id);
+charts[id]=new Chart(ctx,{
+type,
+data:{labels:[],datasets:[{label:metric,data:[],
+backgroundColor:type==='pie'?
+['#a45e25','#d89b50','#e9c99c','#80502f','#c17b3b']:
+'#c17b3b',borderWidth:1}]},
+options:{
+responsive:true,maintainAspectRatio:false,
+plugins:{legend:{display:type==='pie'}},
+onClick:(event,elements)=>{
+if(!elements.length)return;
+const index=elements[0].index;
+const value=charts[id].data.labels[index];
+filters[dimension]=String(value);
+render();
+}
+}
+});
+}
+function updateChart(id,data,dimension,metric){
+const entries=group(data,dimension,metric);
+charts[id].data.labels=entries.map(x=>x[0]);
+charts[id].data.datasets[0].data=entries.map(x=>x[1]);
+charts[id].update();
+}
+function render(){
+const data=filtered();
+document.getElementById('records').textContent=data.length.toLocaleString();
+document.getElementById('sales').textContent=
+money(data.reduce((s,r)=>s+number(field(r,'Sales')),0));
+updateChart('regionChart',data,'Region','Sales');
+updateChart('productChart',data,'Product Name','Sales');
+updateChart('shipChart',data,'Ship Mode','Gross Profit');
+
+document.getElementById('dataTable').innerHTML=data.slice(0,100).map(r=>
+`<tr data-product="${String(field(r,'Product Name')).replaceAll('"','&quot;')}">
+<td>${field(r,'Product Name')}</td>
+<td>${field(r,'Ship Mode')}</td>
+<td>${money(field(r,'Gross Profit'))}</td></tr>`
+).join('');
+
+document.querySelectorAll('#dataTable tr').forEach(tr=>{
+tr.onclick=()=>{
+filters['Product Name']=tr.dataset.product;
+render();
+};
+});
+}
+function resetFilters(){
+filters={};
+render();
+}
+makeChart('regionChart','pie','Region','Sales');
+makeChart('productChart','bar','Product Name','Sales');
+makeChart('shipChart','bar','Ship Mode','Gross Profit');
+
+document.getElementById('file').addEventListener('change',e=>{
+const file=e.target.files[0];
+if(!file)return;
+Papa.parse(file,{
+header:true,skipEmptyLines:true,
+complete:result=>{
+rows=result.data;
+filters={};
+render();
+}
+});
+});
+</script>
+</body>
+</html>
